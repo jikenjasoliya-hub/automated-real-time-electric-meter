@@ -63,11 +63,11 @@ class SensorSimulator:
                 current_sum = sum(value[1] for value in values)
                 power_sum = sum(value[3] for value in values)
                 upstream_current = current_sum * (1.0 + loss)
-                upstream_voltage = self._nominal_voltage(upstream.voltage_level)
+                upstream_voltage = 230.0
                 readings.append(
                     self._reading(
                         node=upstream,
-                        voltage=upstream_voltage + self.random.uniform(-0.5, 0.5),
+                        voltage=upstream_voltage,
                         phase_current=upstream_current,
                         neutral_current=upstream_current * self.random.uniform(0.01, 0.015),
                         power_factor=self.random.uniform(0.915, 0.925),
