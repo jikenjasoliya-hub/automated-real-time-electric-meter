@@ -38,7 +38,7 @@ class SensorSimulator:
                     continue
                 base_current = 5.0 + sum(ord(char) for char in node.id) % 6 * 1.8
                 current = max(0.1, base_current + self.random.uniform(-0.15, 0.15))
-                voltage = self._nominal_voltage(node.voltage_level) + self.random.uniform(-0.5, 0.5)
+                voltage = 230.0
                 power_factor = self.random.uniform(0.915, 0.925)
                 real_power = voltage * current * power_factor
                 neutral_current = max(0.0, current + self.random.uniform(-0.02, 0.02))
