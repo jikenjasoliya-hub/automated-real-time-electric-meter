@@ -374,6 +374,8 @@ def create_meter(payload: MeterNodeCreate, session: DatabaseSession) -> MeterNod
         longitude=pole.longitude,
     )
     session.add(meter)
+    session.flush()
+    session.add(MeterContact(meter_id=meter.id, email=payload.email))
     session.commit()
     session.refresh(meter)
     return meter

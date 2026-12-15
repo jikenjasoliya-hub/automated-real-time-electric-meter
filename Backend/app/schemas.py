@@ -53,6 +53,11 @@ class MeterNodeCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     zone_id: str = Field(min_length=1, max_length=32)
     phase: Literal["A", "B", "C"]
+    email: str = Field(
+        min_length=6,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    )
 
 
 class MeterContactOut(ORMModel):

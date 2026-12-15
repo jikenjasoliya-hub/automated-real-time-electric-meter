@@ -872,6 +872,7 @@ $("#add-meter-form").addEventListener("submit", async (event) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: $("#new-meter-name").value.trim(),
+        email: $("#new-meter-email").value.trim(),
         zone_id: $("#new-meter-zone").value,
         phase: $("#new-meter-phase").value,
       }),
