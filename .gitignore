@@ -1,0 +1,6 @@
+Backend/.venv/
+Backend/gridguard.db
+Backend/gridguard.db-shm
+Backend/gridguard.db-wal
+__pycache__/
+*.py[cod]
