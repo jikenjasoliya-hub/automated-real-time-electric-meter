@@ -686,8 +686,16 @@ function refreshThreatState(threat) {
 function showThreatDialog(threat) {
   const dialog = $("#threat-dialog");
   const meterNameText = meterName(threat.meter_id);
+  const separatorIndex = String(threat.description || "").indexOf(":");
+  const scenarioTitle = separatorIndex >= 0
+    ? String(threat.description).slice(0, separatorIndex)
+    : "Electrical threat detected";
+  const scenarioDescription = separatorIndex >= 0
+    ? String(threat.description).slice(separatorIndex + 1).trim()
+    : String(threat.description || "An unsafe electrical condition has been detected.");
   $("#threat-dialog-meter").textContent = `${meterNameText} · Meter ${threat.meter_id}`;
-  $("#threat-dialog-description").textContent = threat.description || "An unsafe electrical condition has been detected.";
+  $("#threat-dialog-title").textContent = scenarioTitle;
+  $("#threat-dialog-description").textContent = scenarioDescription;
   $("#threat-dialog-severity").textContent = String(threat.severity || "high").toUpperCase();
   $("#threat-dialog-status").textContent = String(threat.status || "active").toUpperCase();
   if (!dialog.open) dialog.showModal();
@@ -749,7 +757,7 @@ $("#simulate-threat-button").addEventListener("click", async () => {
   const button = $("#simulate-threat-button");
   button.disabled = true;
   try {
-    const threat = await api(`/api/meters/${encodeURIComponent(meterId)}/threats/demo`, { method: "POST" });
+    const threat = await api("/api/threats/demo/random", { method: "POST" });
     refreshThreatState(threat);
     knownThreatIds.add(threat.id);
     addActiveThreatNotification(threat);

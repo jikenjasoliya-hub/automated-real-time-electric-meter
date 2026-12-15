@@ -1,4 +1,5 @@
 import asyncio
+import random
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -70,10 +71,105 @@ manager = ConnectionManager()
 INDIA_TIMEZONE = timezone(timedelta(hours=5, minutes=30), "IST")
 WATT_SECONDS_PER_KWH = 3_600_000
 
+DEMO_THREAT_SCENARIOS = (
+    {
+        "title": "Sustained 2A Current Draw",
+        "description": "Sustained 2A abnormal current draw detected over repeated samples. This is not an instant threat and is reported only after continued draw.",
+        "severity": "medium",
+    },
+    {
+        "title": "Sustained 4A Current Draw",
+        "description": "Sustained 4A abnormal current draw detected over repeated samples. This is not an instant threat and is reported only after continued draw.",
+        "severity": "high",
+    },
+    {
+        "title": "Sustained 6A Current Draw",
+        "description": "Sustained 6A abnormal current draw detected over repeated samples. This is not an instant threat and is reported only after continued draw.",
+        "severity": "critical",
+    },
+    {
+        "title": "Tree or Branch Fall",
+        "description": "A tree or large branch has fallen onto the overhead power line. Power supply interruption, conductor damage, and arcing are possible.",
+        "severity": "critical",
+    },
+    {
+        "title": "Bird on Power Line",
+        "description": "A bird is sitting on the line or neutral conductor. Local current and power supply may drop because of conductor disturbance or a temporary fault.",
+        "severity": "medium",
+    },
+    {
+        "title": "Voltage Fluctuation",
+        "description": "Abnormal voltage fluctuation detected. Investigate possible meter tampering or an unstable upstream supply.",
+        "severity": "high",
+    },
+    {
+        "title": "Natural Disaster",
+        "description": "A hurricane, tornado, or other natural disaster may be damaging overhead distribution infrastructure. De-energize affected sections when unsafe.",
+        "severity": "critical",
+    },
+    {
+        "title": "Direct Hooking",
+        "description": "Possible direct hooking detected: a metal hook or wire may be attached to bare LT lines, bypassing the meter and interrupting normal power supply.",
+        "severity": "critical",
+    },
+    {
+        "title": "Meter Tampering",
+        "description": "Possible meter tampering detected: phase and neutral may be reversed or bypassed using a local earth rod, causing minimal or zero registered current.",
+        "severity": "critical",
+    },
+    {
+        "title": "Agricultural Load Abuse",
+        "description": "An irrigation pump or submersible motor may exceed the sanctioned agricultural load capacity. Sustained overload is affecting the feeder.",
+        "severity": "high",
+    },
+    {
+        "title": "Distribution Transformer Tapping",
+        "description": "Possible unauthorized tapping from LT transformer bushings or distribution boxes. The connection may bypass billing and disrupt supply.",
+        "severity": "critical",
+    },
+)
+
+
+def random_demo_meter(session: Session) -> MeterNode | None:
+    meters = list(session.scalars(
+        select(MeterNode).where(MeterNode.node_type == "consumer")
+    ).all())
+    active_meter_ids = set(session.scalars(
+        select(MeterThreat.meter_id).where(MeterThreat.status == "active")
+    ).all())
+    available = [meter for meter in meters if meter.id not in active_meter_ids]
+    return random.choice(available) if available else None
+
 
 def seed_demo_data() -> None:
     with SessionLocal() as session:
         if session.scalar(select(Feeder.id).limit(1)) is not None:
+            zones = list(session.scalars(select(Zone).order_by(Zone.id)).all())
+            consumer_counts = (3, 2, 3, 2)
+            consumer_index = 0
+            for zone, consumer_count in zip(zones, consumer_counts):
+                phases = ("A", "B", "C") if consumer_count == 3 else ("A", "B")
+                target_pole = session.get(Pole, zone.to_pole_id)
+                if target_pole is None:
+                    continue
+                for local_index in range(consumer_count):
+                    consumer_index += 1
+                    meter_id = f"C-{consumer_index:02d}"
+                    if session.get(MeterNode, meter_id) is not None:
+                        continue
+                    session.add(MeterNode(
+                        id=meter_id,
+                        feeder_id=zone.feeder_id,
+                        zone_id=zone.id,
+                        pole_id=target_pole.id,
+                        name=f"Consumer {consumer_index:02d}",
+                        node_type="consumer",
+                        voltage_level="230V",
+                        phase=phases[local_index % len(phases)],
+                        latitude=target_pole.latitude + (local_index + 1) * 0.00015,
+                        longitude=target_pole.longitude + (local_index + 1) * 0.00015,
+                    ))
+            session.commit()
             return
 
         feeder_definitions = [
@@ -174,19 +270,15 @@ def seed_demo_threat() -> None:
         )
         if existing_demo_threat is not None:
             return
-        meter = session.scalar(
-            select(MeterNode)
-            .where(MeterNode.node_type == "consumer")
-            .order_by(MeterNode.id)
-            .limit(1)
-        )
+        meter = random_demo_meter(session)
         if meter is None:
             return
+        scenario = random.choice(DEMO_THREAT_SCENARIOS)
         session.add(
             MeterThreat(
                 meter_id=meter.id,
-                description="Simulated overcurrent alert for dashboard demonstration.",
-                severity="high",
+                description=f"{scenario['title']}: {scenario['description']}",
+                severity=scenario["severity"],
                 status="active",
                 is_demo=True,
                 email_status="not_sent",
@@ -298,7 +390,7 @@ def delete_meter(meter_id: str, session: DatabaseSession) -> None:
     threats = session.scalars(select(MeterThreat).where(MeterThreat.meter_id == meter_id)).all()
     for threat in threats:
         session.delete(threat)
-    contact = session.get(MeterContact, meter_id)
+    contact = session.get(MeterContact, meter.id)
     if contact is not None:
         session.delete(contact)
     readings = session.scalars(select(Reading).where(Reading.node_id == meter_id)).all()
@@ -348,28 +440,15 @@ def list_meter_threats(
     return list(session.scalars(statement).all())
 
 
-@app.post(
-    "/api/meters/{meter_id}/threats/demo",
-    response_model=MeterThreatOut,
-    status_code=201,
-)
-async def create_demo_threat(meter_id: str, session: DatabaseSession) -> MeterThreat:
-    meter = session.get(MeterNode, meter_id)
-    if meter is None or meter.node_type != "consumer":
-        raise HTTPException(status_code=404, detail="Consumer meter not found")
-    active_threat = session.scalar(
-        select(MeterThreat.id).where(
-            MeterThreat.meter_id == meter_id,
-            MeterThreat.status == "active",
-        )
-    )
-    if active_threat is not None:
-        raise HTTPException(status_code=409, detail="This meter already has an active threat")
-
+async def create_random_demo_threat(session: Session) -> MeterThreat:
+    meter = random_demo_meter(session)
+    if meter is None:
+        raise HTTPException(status_code=409, detail="No consumer meter is available for a demo threat")
+    scenario = random.choice(DEMO_THREAT_SCENARIOS)
     threat = MeterThreat(
         meter_id=meter.id,
-        description="Simulated overcurrent alert for dashboard demonstration.",
-        severity="high",
+        description=f"{scenario['title']}: {scenario['description']}",
+        severity=scenario["severity"],
         status="active",
         is_demo=True,
         email_status="no_recipient",
@@ -378,7 +457,7 @@ async def create_demo_threat(meter_id: str, session: DatabaseSession) -> MeterTh
     session.commit()
     session.refresh(threat)
 
-    contact = session.get(MeterContact, meter_id)
+    contact = session.get(MeterContact, meter.id)
     if contact is not None:
         threat.email_status, threat.email_error = send_threat_notification(
             recipient=contact.email,
@@ -405,6 +484,21 @@ async def create_demo_threat(meter_id: str, session: DatabaseSession) -> MeterTh
         },
     })
     return threat
+
+
+@app.post("/api/threats/demo/random", response_model=MeterThreatOut, status_code=201)
+async def create_random_demo_threat_endpoint(session: DatabaseSession) -> MeterThreat:
+    return await create_random_demo_threat(session)
+
+
+@app.post(
+    "/api/meters/{meter_id}/threats/demo",
+    response_model=MeterThreatOut,
+    status_code=201,
+)
+async def create_demo_threat(meter_id: str, session: DatabaseSession) -> MeterThreat:
+    del meter_id
+    return await create_random_demo_threat(session)
 
 
 @app.post("/api/threats/{threat_id}/resolve", response_model=MeterThreatOut)
