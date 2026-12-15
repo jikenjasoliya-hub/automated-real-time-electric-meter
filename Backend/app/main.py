@@ -556,7 +556,9 @@ async def live_updates(websocket: WebSocket) -> None:
 
 
 project_directory = Path(__file__).resolve().parents[2]
-frontend_directory = project_directory / "Frontend"
+frontend_directory = project_directory / "Frontend" / "Frontend"
+if not frontend_directory.is_dir():
+    frontend_directory = project_directory / "Frontend"
 if not frontend_directory.is_dir():
     frontend_directory = project_directory.parent / "Frontend" / "Frontend"
 app.mount("/", StaticFiles(directory=frontend_directory, html=True), name="frontend")
